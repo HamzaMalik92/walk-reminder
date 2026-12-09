@@ -1,29 +1,26 @@
 # Walk
 
-A small Spring Boot background app that reminds you to get up and walk. It shows a desktop
-notification a few minutes before each scheduled walk, and another when it's time to go.
+A small Spring Boot background app with two desktop reminders: one tells you to get up and
+walk at the times you configure, the other nudges you about posture at the top of every hour.
 
 No web server, no UI — it runs quietly in the background and talks to you only through
 Windows notifications.
 
 ## How it works
 
-You give it a list of times. A time counts as a **heads-up** when the list also contains
-that time plus `lead-time`; otherwise it's the **walk** itself.
+Two reminders share a scheduler that ticks every `walklog.scheduling-rate`.
+
+| Reminder | Fires | Notification |
+|---|---|---|
+| `WalkReminder` | each time in `walklog.time` | **Time to walk** — Starting now. Screen can wait. |
+| `PostureReminder` | every hour at minute `00` | **Attention!** — Fix posture and follow 20-20-20 rule now. |
 
 ```properties
-walklog.lead-time=5m
-walklog.time=12:25,12:30,16:25,16:30,17:25,17:30
+walklog.time=12:30,16:30,17:30
 ```
 
-| Time | Why | Notification |
-|---|---|---|
-| 12:25 | `12:25 + 5m = 12:30` is in the list | **Be ready!** — To Walk in 5 min |
-| 12:30 | `12:30 + 5m = 12:35` is not | **Time to walk** — Starting now. Screen can wait. |
-
-So the schedule itself decides which is which — no hardcoded minute values. A scheduler
-ticks every `scheduling-rate` and compares the current minute against the list; a guard
-makes sure each scheduled minute notifies only once, even at sub-minute tick rates.
+Both extend `IReminder`, which holds the shared dependencies and a guard so each matching
+minute notifies only once, however often the scheduler ticks within it.
 
 ## Configuration
 
@@ -31,8 +28,7 @@ All settings live in `src/main/resources/application.properties`.
 
 | Property | Example | Meaning |
 |---|---|---|
-| `walklog.time` | `12:25,12:30` | Times to notify at, 24-hour `HH:mm`, comma-separated |
-| `walklog.lead-time` | `5m` | Gap that makes a time a heads-up for a later one |
+| `walklog.time` | `12:30,16:30` | Walk times, 24-hour `HH:mm`, comma-separated |
 | `walklog.scheduling-rate` | `1m` | How often the scheduler checks the clock |
 | `walklog.notifier` | `toast` | `toast` or `tray` — see below |
 
