@@ -1,26 +1,61 @@
 # Walk
 
 A small Spring Boot background app with two desktop reminders: one tells you to get up and
-walk at the times you configure, the other nudges you about posture at the top of every hour.
+walk, the other nudges you about posture. Both run on cron schedules you configure.
 
 No web server, no UI — it runs quietly in the background and talks to you only through
 Windows notifications.
 
 ## How it works
 
-Two reminders share a scheduler that ticks every `walklog.scheduling-rate`.
+Each reminder is a `@Scheduled` cron task. Cron fires on the clock rather than polling, so
+there is no timer to drift and no duplicate-suppression to get wrong.
 
-| Reminder | Fires | Notification |
-|---|---|---|
-| `WalkReminder` | each time in `walklog.time` | **Time to walk** — Starting now. Screen can wait. |
-| `PostureReminder` | every hour at minute `00` | **Attention!** — Fix posture and follow 20-20-20 rule now. |
+| Reminder | Default cron | Fires | Notification |
+|---|---|---|---|
+| `WalkReminder` | `0 30 12,16,17 * * *` | 12:30, 16:30, 17:30 | **Time to walk** — Starting now. Screen can wait. |
+| `PostureReminder` | `0 0 * * * *` | top of every hour | **Attention!** — Fix posture and follow 20-20-20 rule now. |
 
-```properties
-walklog.time=12:30,16:30,17:30
+Both extend `IReminder`, which holds the shared `Notifier` and logger; a subclass only
+declares its cron and its message.
+
+### Cron syntax
+
+Spring uses **six** fields — classic Unix cron has five, Spring adds seconds at the front.
+A moment fires only when every field matches; `*` means "any value".
+
+```
+ ┌───────────── second        0-59
+ │ ┌─────────── minute        0-59
+ │ │ ┌───────── hour          0-23
+ │ │ │ ┌─────── day of month  1-31
+ │ │ │ │ ┌───── month         1-12 or JAN-DEC
+ │ │ │ │ │ ┌─── day of week   0-7 or SUN-SAT
+ │ │ │ │ │ │
+ 0 * * * * *
 ```
 
-Both extend `IReminder`, which holds the shared dependencies and a guard so each matching
-minute notifies only once, however often the scheduler ticks within it.
+Read it as a sentence rather than as "every N":
+
+```
+0  *  *  *  *  *
+│  │  │  └──┴──┴── any day, any month, any weekday
+│  │  └────────── any hour
+│  └───────────── any minute
+└──────────────── second must be 0
+```
+
+→ *"whenever the second is 0"* → once a minute.
+
+| Operator | Meaning | Example | Fires |
+|---|---|---|---|
+| `*` | any value | `0 0 * * * *` | every hour, on the hour |
+| `,` | this or this | `0 30 12,16,17 * * *` | 12:30, 16:30, 17:30 |
+| `-` | range | `0 0 9-17 * * *` | hourly, 9am to 5pm |
+| `/` | step | `0 */15 * * * *` | :00, :15, :30, :45 |
+
+Cron uses the JVM's default timezone unless `@Scheduled(cron = "...", zone = "...")` says
+otherwise, and the JVM reads that zone once at startup.
 
 ## Configuration
 
@@ -28,15 +63,17 @@ All settings live in `src/main/resources/application.properties`.
 
 | Property | Example | Meaning |
 |---|---|---|
-| `walklog.time` | `12:30,16:30` | Walk times, 24-hour `HH:mm`, comma-separated |
-| `walklog.scheduling-rate` | `1m` | How often the scheduler checks the clock |
+| `walklog.walk-cron` | `0 30 12,16,17 * * *` | When the walk reminder fires |
+| `walklog.posture-cron` | `0 0 * * * *` | When the posture reminder fires |
 | `walklog.notifier` | `toast` | `toast` or `tray` — see below |
 
 Any of them can be overridden at launch without rebuilding:
 
 ```bash
-java -jar walk.jar --walklog.time=09:55,10:00
+java -jar walk.jar "--walklog.walk-cron=0 0 9,13,17 * * *"
 ```
+
+Quote the whole argument: a cron expression contains spaces.
 
 ## Notifiers
 
@@ -91,14 +128,13 @@ With `--logging.file.name` set as above, reminders are recorded:
 13:04:11  Toast shown: Time to walk - Starting now. Screen can wait.
 ```
 
-`Walk time` means the scheduler fired; `Toast shown` means the notification actually
-reached Windows. Both present is a healthy reminder. Per-tick lines are logged at `DEBUG`
-and suppressed by default — enable with `--logging.level.com.hamza.walk=DEBUG` if you need
-to see exactly when the process was alive.
+`Walk time` means the cron fired; `Toast shown` means the notification actually reached
+Windows. Both present is a healthy reminder; the first without the second means the toast
+was rejected.
 
 ## Notes
 
-- Times carry no date, so the schedule repeats every day the app is running.
+- Cron carries no date, so the schedule repeats every day the app is running.
 - Nothing is queued while the app is down; a missed time is simply missed.
 - Windows Focus Assist / Do Not Disturb suppresses toasts silently — the log will still
   show `Toast shown`.

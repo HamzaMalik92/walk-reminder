@@ -1,11 +1,8 @@
 package com.hamza.walk.service;
 
-import com.hamza.walk.config.WalkConfig;
 import com.hamza.walk.notify.Notifier;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalTime;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,44 +19,21 @@ class WalkReminderTest {
         }
     }
 
-    private WalkReminder reminderFor(List<LocalTime> times, RecordingNotifier notifier) {
-        WalkConfig config = new WalkConfig();
-        config.setTime(times);
-        return new WalkReminder(config, notifier);
+    @Test
+    void showsTheWalkNotification() {
+        RecordingNotifier notifier = new RecordingNotifier();
+
+        new WalkReminder(notifier).schedule();
+
+        assertEquals(List.of("Time to walk|Starting now. Screen can wait."), notifier.shown);
     }
 
     @Test
-    void notifiesOnlyOncePerScheduledMinute() {
-        LocalTime thisMinute = LocalTime.now().truncatedTo(ChronoUnit.MINUTES);
+    void showsThePostureNotification() {
         RecordingNotifier notifier = new RecordingNotifier();
-        WalkReminder reminder = reminderFor(List.of(thisMinute), notifier);
 
-        reminder.schedule();
-        reminder.schedule();
-        reminder.schedule();
+        new PostureReminder(notifier).schedule();
 
-        assertEquals(1, notifier.shown.size());
-        assertEquals("Time to walk|Starting now. Screen can wait.", notifier.shown.get(0));
-    }
-
-    @Test
-    void doesNotNotifyOutsideScheduledTimes() {
-        LocalTime notNow = LocalTime.now().truncatedTo(ChronoUnit.MINUTES).plusMinutes(5);
-        RecordingNotifier notifier = new RecordingNotifier();
-        WalkReminder reminder = reminderFor(List.of(notNow), notifier);
-
-        reminder.schedule();
-
-        assertEquals(List.of(), notifier.shown);
-    }
-
-    @Test
-    void handlesNullTimeList() {
-        RecordingNotifier notifier = new RecordingNotifier();
-        WalkReminder reminder = reminderFor(null, notifier);
-
-        reminder.schedule();
-
-        assertEquals(List.of(), notifier.shown);
+        assertEquals(List.of("Attention!|Fix posture and follow 20-20-20 rule now."), notifier.shown);
     }
 }
